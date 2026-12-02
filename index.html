@@ -1,34 +1,70 @@
+
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="google-site-verification" content="1Li1jjur81z1b5-SW3k_MduScCTYNr9jNrd-qNsV9zE" />
-    <meta name="description" content="Meesho Seller Profit Calculator — analyse order reports, payment workbooks, and get a full P&L breakdown with per-SKU profit analysis." />
-    <title>Meesho Profit Calculator</title>
+
+    <!-- Google Search Console Verification -->
+    <meta
+      name="google-site-verification"
+      content="1Li1jjur81z1b5-SW3k_MduScCTYNr9jNrd-qNsV9zE"
+    />
+
+    <!-- Website Description -->
+    <meta
+      name="description"
+      content="Meesho Seller Analytics helps sellers analyse orders, track expenses, reconcile payments and calculate profits with detailed reports."
+    />
+
+    <!-- SEO Keywords -->
+    <meta
+      name="keywords"
+      content="Meesho seller analytics, Meesho profit calculator, Meesho order analysis, Meesho seller reports, seller profit analysis"
+    />
+
+    <!-- Website Title -->
+    <title>Meesho Seller Analytics</title>
+
+    <!-- Theme Settings -->
     <script>
       (function () {
         var theme;
+
         try {
           theme = window.localStorage.getItem('theme');
         } catch (error) {
           console.error('Unable to read the saved theme preference.', error);
         }
+
         if (theme !== 'dark' && theme !== 'light') {
-          theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
-            ? 'light'
-            : 'dark';
+          theme =
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: light)').matches
+              ? 'light'
+              : 'dark';
         }
+
         document.documentElement.setAttribute('data-theme', theme);
       })();
     </script>
+
+    <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
   </head>
+
   <body>
     <div id="root"></div>
+
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
