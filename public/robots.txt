@@ -1,0 +1,5 @@
+
+User-agent: *
+Allow: /
+
+Sitemap: https://meesho-analytics-udlq.vercel.app/sitemap.xml
