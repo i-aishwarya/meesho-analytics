@@ -19,6 +19,7 @@ const HEADER_ALIASES = {
   tcs: 'TCS',
   tds: 'TDS',
   recovery: 'Recovery',
+  recoveryreason: 'Recovery Reason',
   compensation: 'Compensation',
   claims: 'Claims',
   commission: 'Commission',
@@ -41,6 +42,7 @@ const STRING_FIELDS = new Set([
   'Settlement',
   'Settlement Date',
   'Transaction ID',
+  'Recovery Reason',
 ]);
 
 function normalizeHeader(value) {
@@ -63,7 +65,15 @@ export function buildHeaders(headerRow) {
 }
 
 function parseOrderPaymentRows(aoa) {
-  if (!aoa || aoa.length === 0) return { rows: [], headers: [] };
+  if (!aoa || aoa.length === 0) {
+    return {
+      rows: [],
+      headers: [],
+      rowsRead: 0,
+      skippedRows: [],
+      missingColumns: ['Sub Order No', 'Final Settlement Amount'],
+    };
+  }
 
   const subOrderAliases = new Set(['suborderno', 'subordernumber', 'suborderid']);
   let headerRowIndex = -1;
@@ -74,21 +84,56 @@ function parseOrderPaymentRows(aoa) {
       break;
     }
   }
-  if (headerRowIndex === -1) return { rows: [], headers: [] };
+  if (headerRowIndex === -1) {
+    return {
+      rows: [],
+      headers: [],
+      rowsRead: 0,
+      skippedRows: [],
+      missingColumns: ['Sub Order No', 'Final Settlement Amount'],
+    };
+  }
 
   const headers = buildHeaders(aoa[headerRowIndex]);
-  const rows = aoa.slice(headerRowIndex + 1)
-    .filter((values) => !values._hasFormula)
-    .map((values) => {
-      const row = {};
-      headers.forEach((header, i) => {
-        if (header) row[header] = values[i] ?? '';
-      });
-      return row;
-    })
-    .filter((row) => /^\d+(?:_\d+)?$/.test(String(row['Sub Order No'] ?? '').trim()));
+  const missingColumns = ['Sub Order No', 'Final Settlement Amount']
+    .filter((name) => !headers.includes(name));
+  const dataRows = aoa.slice(headerRowIndex + 1)
+    .filter((values) => values.some((value) => String(value ?? '').trim() !== ''));
+  const rows = [];
+  const skippedRows = [];
 
-  return { rows, headers };
+  for (const values of dataRows) {
+    const row = {};
+    headers.forEach((header, i) => {
+      if (header) row[header] = values[i] ?? '';
+    });
+
+    const id = String(row['Sub Order No'] ?? '').trim();
+    if (
+      values._hasFormula
+      || values.some((value) => String(value ?? '').trim().startsWith('='))
+    ) {
+      skippedRows.push({ id, reason: 'Formula row' });
+      continue;
+    }
+    if (!id) {
+      skippedRows.push({ id, reason: 'Missing Sub Order No' });
+      continue;
+    }
+    if (parseAmount(row['Final Settlement Amount']) === null) {
+      skippedRows.push({ id, reason: 'Final Settlement Amount is not numeric' });
+      continue;
+    }
+
+    if (String(row['Recovery Reason'] ?? '').toLowerCase().includes('affiliate')) {
+      row['Affiliate Fee'] = parseAmount(row.Recovery) ?? 0;
+      row.Recovery = 0;
+    }
+    rows.push(row);
+  }
+
+  if (!headers.includes('Affiliate Fee')) headers.push('Affiliate Fee');
+  return { rows, headers, rowsRead: dataRows.length, skippedRows, missingColumns };
 }
 
 function getPaymentTimestamp(value) {
@@ -182,11 +227,19 @@ function groupAndSumBySubOrderNo(rows, headers) {
 
 /**
  * Parse the Order Payments sheet. The Sub Order No row determines the header;
- * non-order/formula rows are ignored by validating the Meesho order ID format.
+ * rows are accepted when they have an ID and numeric settlement amount.
  */
 export function parseOrderPaymentsSheet(aoa) {
-  const { rows, headers } = parseOrderPaymentRows(aoa);
-  return { rows: groupAndSumBySubOrderNo(rows, headers), headers };
+  const parsed = parseOrderPaymentRows(aoa);
+  if (parsed.missingColumns.length > 0) {
+    throw new Error(`Order Payments sheet is missing required column(s): ${parsed.missingColumns.join(', ')}.`);
+  }
+  return {
+    rows: groupAndSumBySubOrderNo(parsed.rows, parsed.headers),
+    headers: parsed.headers,
+    rowsRead: parsed.rowsRead,
+    skippedRows: parsed.skippedRows,
+  };
 }
 
 function transactionKey(row) {
@@ -207,22 +260,34 @@ export function mergePaymentWorkbooks(paymentWorkbooks) {
   const allRows = [];
   const allHeaders = new Set();
   const previousWorkbookTransactions = new Set();
+  const fileDiagnostics = [];
 
   for (let monthIdx = 0; monthIdx < paymentWorkbooks.length; monthIdx++) {
     const { orderPaymentsAoa } = paymentWorkbooks[monthIdx];
     if (!orderPaymentsAoa?.length) {
       throw new Error(`Payment workbook ${monthIdx + 1} has no Order Payments sheet.`);
     }
-    const { rows, headers } = parseOrderPaymentRows(orderPaymentsAoa);
-    if (!headers.includes('Sub Order No')) {
-      throw new Error(`Payment workbook ${monthIdx + 1} is missing the Sub Order No header.`);
+    const parsed = parseOrderPaymentRows(orderPaymentsAoa);
+    const { rows, headers } = parsed;
+    if (parsed.missingColumns.length > 0) {
+      throw new Error(`Payment workbook ${monthIdx + 1} Order Payments sheet is missing required column(s): ${parsed.missingColumns.join(', ')}.`);
     }
     headers.forEach((header) => allHeaders.add(header));
+    fileDiagnostics.push({
+      rowsRead: parsed.rowsRead,
+      skippedRows: parsed.skippedRows,
+    });
 
     const workbookTransactions = new Set();
     for (const row of rows) {
       const key = transactionKey(row);
-      if (monthIdx > 0 && previousWorkbookTransactions.has(key)) continue;
+      if (monthIdx > 0 && previousWorkbookTransactions.has(key)) {
+        fileDiagnostics[monthIdx].skippedRows.push({
+          id: String(row['Sub Order No'] ?? '').trim(),
+          reason: 'Duplicate transaction in an earlier payment file',
+        });
+        continue;
+      }
       allRows.push({ ...row, _sourceMonth: monthIdx + 1 });
       workbookTransactions.add(key);
     }
@@ -232,5 +297,6 @@ export function mergePaymentWorkbooks(paymentWorkbooks) {
   return {
     rows: groupAndSumBySubOrderNo(allRows, Array.from(allHeaders)),
     transactions: allRows,
+    fileDiagnostics,
   };
 }

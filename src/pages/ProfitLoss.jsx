@@ -15,7 +15,7 @@ function PlRow({ label, value, indent, divider, isTotalRow, positive, negative, 
 }
 
 export default function ProfitLoss() {
-  const { state } = useAppContext();
+  const { state, dispatch } = useAppContext();
   const { packagingConfig } = state;
   const pl = state.analysis;
 
@@ -44,6 +44,27 @@ export default function ProfitLoss() {
         </p>
       </div>
 
+      {pl.orderMonths.length > 0 && (
+        <div className="card" style={{ marginBottom: 20 }}>
+          <label htmlFor="order-month-select">Order month </label>
+          <select
+            id="order-month-select"
+            value={pl.selectedOrderMonth}
+            onChange={(event) => dispatch({ type: 'SET_ORDER_MONTH', payload: event.target.value })}
+          >
+            {pl.orderMonths.map((month) => (
+              <option key={month} value={month}>
+                {new Intl.DateTimeFormat('en-IN', {
+                  month: 'long',
+                  year: 'numeric',
+                  timeZone: 'UTC',
+                }).format(new Date(`${month}-01T00:00:00Z`))}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {!hasCosts && (
         <div className="alert alert-warning">
           ⚠️ No product costs loaded. Profit is incomplete until product costs are added on the Expenses page.
@@ -64,6 +85,7 @@ export default function ProfitLoss() {
           <PlRow label="Return shipping" value={formatINR(pl.settlementBreakdown.returnShipping)} indent />
           <PlRow label="TCS / TDS" value={formatINR(pl.settlementBreakdown.tcsTds)} indent />
           <PlRow label="Recoveries / Compensation / Claims" value={formatINR(pl.settlementBreakdown.recoveryCompensation)} indent />
+          <PlRow label="Affiliate fees" value={formatINR(pl.settlementBreakdown.affiliateFees)} indent />
           <PlRow label="Other settlement adjustments" value={formatINR(pl.settlementBreakdown.otherAdjustments)} indent />
           <PlRow label="Revenue / settlement total" value={formatINR(pl.settlement)} isTotalRow />
 
@@ -81,7 +103,10 @@ export default function ProfitLoss() {
               ? `₹${packagingConfig.value || 0}/parcel × ${pl.packagingOrderCount} paid dispatched orders`
               : packagingConfig?.mode === 'monthly' ? 'Monthly flat cost' : 'Not set'} />
           <PlRow label="Ad Spend" value={`−${formatINR(pl.adSpend)}`} indent negative={pl.adSpend > 0}
-            sub={`${state.adsCost.length} Ads Cost row(s)`} />
+            sub={`${pl.adSpendRowCount} Ads Cost row(s)`} />
+          <div className="payment-month-note">
+            Excluded (other months): ads {formatINR(pl.excludedAdsCost)}, recoveries {formatINR(pl.excludedRecoveryTotal)}
+          </div>
           {pl.recoveryTotal !== 0 && (
             <PlRow
               label="Compensation / Recovery sheet adjustment"
@@ -89,7 +114,7 @@ export default function ProfitLoss() {
               indent
               positive={pl.recoveryTotal > 0}
               negative={pl.recoveryTotal < 0}
-              sub={`${state.recovery.length} Compensation & Recovery row(s)`}
+              sub={`${pl.recoveryRowCount} Compensation & Recovery row(s)`}
             />
           )}
 

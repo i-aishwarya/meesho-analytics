@@ -9,9 +9,10 @@ import { validateOrderColumns } from '../logic/orders/orderValidation.js';
 import { deduplicateOrders } from '../logic/orders/dedupe.js';
 import { classifyOrders, ORDER_STATUSES } from '../logic/orders/orderClassification.js';
 import { reconcileOrders } from '../logic/payments/paymentReconciliation.js';
+import { getMonthKey } from '../logic/payments/paymentMonth.js';
 
 export default function UploadReports() {
-  const { dispatch } = useAppContext();
+  const { state, dispatch } = useAppContext();
 
   const [orderFile, setOrderFile] = useState(null);
   const [payFile1, setPayFile1] = useState(null);
@@ -34,7 +35,13 @@ export default function UploadReports() {
       // 1. Parse order CSV
       addLog(`Parsing order file: ${orderFile.name}…`);
       const { headers, rows: rawRows } = await parseOrderCsv(orderFile);
-      addLog(`  → ${rawRows.length} rows read`);
+      const isFormulaRow = (row) => Object.values(row).some(
+        (value) => String(value ?? '').trim().startsWith('=')
+      );
+      const formulaRows = rawRows.filter(isFormulaRow);
+      const missingOrderIds = rawRows.filter(
+        (row) => !isFormulaRow(row) && !String(row['Sub Order No'] ?? '').trim()
+      );
 
       const validation = validateOrderColumns(headers);
       if (!validation.valid) {
@@ -43,9 +50,35 @@ export default function UploadReports() {
       }
 
       // 2. Deduplicate
-      const { uniqueRows, duplicates } = deduplicateOrders(rawRows);
+      const rowsWithIds = rawRows.filter(
+        (row) => !isFormulaRow(row) && String(row['Sub Order No'] ?? '').trim()
+      );
+      const { uniqueRows, duplicates } = deduplicateOrders(rowsWithIds);
+      const orderSkippedRows = [
+        ...formulaRows.map((row) => ({
+          id: String(row['Sub Order No'] ?? '').trim(),
+          reason: 'Formula row',
+        })),
+        ...missingOrderIds.map((row) => ({
+          id: String(row['Sub Order No'] ?? '').trim(),
+          reason: 'Missing Sub Order No',
+        })),
+        ...duplicates.map((row) => ({
+          id: String(row['Sub Order No'] ?? '').trim(),
+          reason: 'Duplicate Sub Order No (kept first occurrence)',
+        })),
+      ];
+      const orderDiagnostics = {
+        name: orderFile.name,
+        rowsRead: rawRows.length,
+        skippedRows: orderSkippedRows,
+      };
+      addLog(`  → ${orderDiagnostics.rowsRead} rows read, ${orderSkippedRows.length} skipped`);
       if (duplicates.length > 0) {
         addLog(`  ⚠ ${duplicates.length} duplicate Sub Order No(s) removed (kept first occurrence)`, 'warn');
+      }
+      if (missingOrderIds.length > 0) {
+        addLog(`  ⚠ ${missingOrderIds.length} row(s) skipped without a Sub Order No`, 'warn');
       }
       addLog(`  ✓ ${uniqueRows.length} unique orders`, 'success');
 
@@ -57,6 +90,7 @@ export default function UploadReports() {
       let paymentTransactions = [];
       let adsCost = [];
       let recovery = [];
+      let paymentDiagnostics = [];
 
       const payFiles = [payFile1, payFile2].filter(Boolean);
       if (payFiles.length > 0) {
@@ -81,9 +115,16 @@ export default function UploadReports() {
           }
         }
 
-        const { rows, transactions } = mergePaymentWorkbooks(workbooks);
+        const { rows, transactions, fileDiagnostics } = mergePaymentWorkbooks(workbooks);
         mergedPayments = rows;
         paymentTransactions = transactions;
+        paymentDiagnostics = fileDiagnostics.map((diagnostic, index) => ({
+          ...diagnostic,
+          name: payFiles[index].name,
+        }));
+        paymentDiagnostics.forEach((diagnostic) => {
+          addLog(`  → ${diagnostic.name}: ${diagnostic.rowsRead} rows read, ${diagnostic.skippedRows.length} skipped`);
+        });
         addLog(`  ✓ ${mergedPayments.length} unique payment rows (after merging & summing)`, 'success');
       } else {
         addLog('  (No payment files uploaded — reconciliation skipped)', 'warn');
@@ -110,6 +151,13 @@ export default function UploadReports() {
           adsCost,
           recovery,
           joinedOrders,
+          selectedOrderMonth: Array.from(new Set(
+            uniqueRows.map((row) => getMonthKey(row['Order Date'])).filter(Boolean)
+          )).sort().slice(-1)[0] || null,
+          rowDiagnostics: {
+            order: orderDiagnostics,
+            payments: paymentDiagnostics,
+          },
           orderFile: { name: orderFile.name, rowCount: uniqueRows.length },
           paymentFiles: payFiles.map((f, i) => ({ name: f.name, month: i + 1 })),
         },
@@ -134,7 +182,7 @@ export default function UploadReports() {
       </div>
 
       <div className="alert alert-info">
-        ℹ️ <strong>Order file:</strong> Meesho order CSV with <code>Sub Order No</code>, <code>Reason for Credit Entry</code>, <code>Catalog ID</code>, and <code>Quantity</code> columns.
+        ℹ️ <strong>Order file:</strong> Meesho order CSV with <code>Sub Order No</code>, <code>Order Date</code>, <code>Reason for Credit Entry</code>, <code>Catalog ID</code>, and <code>Quantity</code> columns.
       </div>
 
       <div className="upload-grid" style={{ gridTemplateColumns: '1fr 1fr 1fr', marginBottom: 24 }}>
@@ -204,6 +252,27 @@ export default function UploadReports() {
               >
                 {entry.msg}
               </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {state.rowDiagnostics && (
+        <div className="card">
+          <div className="card-title">Upload Row Details</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {[state.rowDiagnostics.order, ...state.rowDiagnostics.payments].map((file) => (
+              <details key={file.name}>
+                <summary>{file.name}: {file.rowsRead} rows read, {file.skippedRows.length} skipped</summary>
+                {file.skippedRows.length > 0 ? (
+                  <ul>
+                    {file.skippedRows.map((row, index) => (
+                      <li key={`${row.id}-${index}`}>
+                        {row.id || '(no ID)'}: {row.reason}
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p>No rows skipped.</p>}
+              </details>
             ))}
           </div>
         </div>

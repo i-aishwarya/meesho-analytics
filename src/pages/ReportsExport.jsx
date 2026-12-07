@@ -26,12 +26,15 @@ export default function ReportsExport() {
       ['Return shipping', pl.settlementBreakdown.returnShipping],
       ['TCS / TDS', pl.settlementBreakdown.tcsTds],
       ['Payment recoveries / compensation / claims', pl.settlementBreakdown.recoveryCompensation],
+      ['Affiliate fees', pl.settlementBreakdown.affiliateFees],
       ['Other settlement adjustments', pl.settlementBreakdown.otherAdjustments],
       ['Settlement total', pl.settlement],
       ['COGS', -pl.cogs],
       ['Pending delivered COGS (not included)', pl.pendingCogs],
       ['Packaging', -pl.packaging],
       ['Ad Spend', -pl.adSpend],
+      ['Excluded (other months): ads', pl.excludedAdsCost],
+      ['Excluded (other months): recoveries', pl.excludedRecoveryTotal],
       ['Compensation / Recovery sheet adjustment', pl.recoveryTotal],
       [],
       ['Net Profit', pl.isProfitComplete ? pl.netProfit : 'Incomplete'],
@@ -123,9 +126,11 @@ export default function ReportsExport() {
       head: [['Item', 'Amount']],
       body: [
         ['Settlement', formatINR(pl.settlement)],
+        ['Affiliate fees', formatINR(pl.settlementBreakdown.affiliateFees)],
         ['COGS', `−${formatINR(pl.cogs)}`],
         ['Packaging', `−${formatINR(pl.packaging)}`],
         ['Ad Spend', `−${formatINR(pl.adSpend)}`],
+        [`Excluded (other months): ads ${formatINR(pl.excludedAdsCost)}, recoveries ${formatINR(pl.excludedRecoveryTotal)}`, ''],
         ['Compensation / Recovery adjustment', formatINR(pl.recoveryTotal)],
         ['', ''],
         ['Net Profit', profitDisplay],
@@ -271,9 +276,11 @@ export default function ReportsExport() {
         <div className="card-title">Export Preview</div>
         <div className="pl-table">
           <div className="pl-row"><span className="pl-label">Settlement</span><span className="pl-value">{formatINR(pl.settlement)}</span></div>
+          <div className="pl-row"><span className="pl-label">Affiliate fees</span><span className="pl-value">{formatINR(pl.settlementBreakdown.affiliateFees)}</span></div>
           <div className="pl-row"><span className="pl-label">COGS</span><span className="pl-value">−{formatINR(pl.cogs)}</span></div>
           <div className="pl-row"><span className="pl-label">Packaging</span><span className="pl-value">−{formatINR(pl.packaging)}</span></div>
           <div className="pl-row"><span className="pl-label">Ad Spend</span><span className="pl-value">−{formatINR(pl.adSpend)}</span></div>
+          <div className="payment-month-note">Excluded (other months): ads {formatINR(pl.excludedAdsCost)}, recoveries {formatINR(pl.excludedRecoveryTotal)}</div>
           <div className="pl-row"><span className="pl-label">Compensation / Recovery sheet adjustment</span><span className="pl-value">{formatINR(pl.recoveryTotal)}</span></div>
           <hr className="pl-divider" />
           <div className="pl-row total">

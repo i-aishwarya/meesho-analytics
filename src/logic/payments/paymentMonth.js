@@ -2,7 +2,7 @@ import { parseAmount } from '../numbers.js';
 
 const UNKNOWN_MONTH = 'unknown';
 
-function getMonthKey(value) {
+export function getMonthKey(value) {
   let date;
   if (value instanceof Date) {
     date = value;

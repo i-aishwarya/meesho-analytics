@@ -3,7 +3,7 @@ import { getCost } from './costs/productCosts.js';
 import { calcPackagingCost } from './costs/packaging.js';
 import { calcSkuProfitLoss } from './skuProfitLoss.js';
 import { parseAmount } from './numbers.js';
-import { summarizePaymentsByMonth } from './payments/paymentMonth.js';
+import { getMonthKey, summarizePaymentsByMonth } from './payments/paymentMonth.js';
 
 const COST_STATUSES = new Set([ORDER_STATUSES.DELIVERED, ORDER_STATUSES.EXCHANGE]);
 
@@ -63,6 +63,7 @@ export function calcProfitLoss({
   adsCost = [],
   recovery = [],
   paymentTransactions = [],
+  selectedOrderMonth = null,
 }) {
   const statusCounts = {};
   const paymentStatusCounts = {
@@ -85,6 +86,7 @@ export function calcProfitLoss({
   let returnShipping = 0;
   let tcsTds = 0;
   let paymentRecoveryCompensation = 0;
+  let affiliateFees = 0;
   let cogs = 0;
   let pendingCogs = 0;
   let cogsUnknownCount = 0;
@@ -121,6 +123,7 @@ export function calcProfitLoss({
       returnShipping += sumPaymentFields(payment, ['Return Shipping Charge (Incl. GST)']);
       tcsTds += sumPaymentFields(payment, ['TCS', 'TDS']);
       paymentRecoveryCompensation += sumPaymentFields(payment, ['Recovery', 'Compensation', 'Claims']);
+      affiliateFees += sumPaymentFields(payment, ['Affiliate Fee']);
 
       if (status !== ORDER_STATUSES.CANCELLED) packagingOrderCount++;
     } else if (status === ORDER_STATUSES.CANCELLED) {
@@ -152,7 +155,8 @@ export function calcProfitLoss({
     - shipping
     - returnShipping
     - tcsTds
-    - paymentRecoveryCompensation;
+    - paymentRecoveryCompensation
+    - affiliateFees;
   const settlementBreakdown = {
     sales,
     salesReturned,
@@ -160,6 +164,7 @@ export function calcProfitLoss({
     returnShipping,
     tcsTds,
     recoveryCompensation: paymentRecoveryCompensation,
+    affiliateFees,
     otherAdjustments: otherSettlementAdjustments,
     total: settlement,
   };
@@ -167,8 +172,23 @@ export function calcProfitLoss({
   const packaging = packagingConfig?.mode === 'per-parcel'
     ? calcPackagingCost(packagingConfig, packagingOrderCount)
     : calcPackagingCost(packagingConfig, 0);
-  const adSpend = adsCost.reduce((sum, row) => sum + Math.abs(parseAmount(row.amount) ?? 0), 0);
-  const recoveryTotal = recovery.reduce((sum, row) => sum + (parseAmount(row.amount) ?? 0), 0);
+  const orderMonths = Array.from(new Set(
+    joinedOrders.map((order) => getMonthKey(order['Order Date'])).filter(Boolean)
+  )).sort();
+  const activeOrderMonth = orderMonths.includes(selectedOrderMonth)
+    ? selectedOrderMonth
+    : orderMonths[orderMonths.length - 1] || null;
+  const isActiveMonth = (row) => !activeOrderMonth || getMonthKey(row.date) === activeOrderMonth;
+  const selectedAdsCost = adsCost.filter(isActiveMonth);
+  const selectedRecovery = recovery.filter(isActiveMonth);
+  const adSpend = selectedAdsCost.reduce((sum, row) => sum + Math.abs(parseAmount(row.amount) ?? 0), 0);
+  const recoveryTotal = selectedRecovery.reduce((sum, row) => sum + (parseAmount(row.amount) ?? 0), 0);
+  const excludedAdsCost = activeOrderMonth
+    ? adsCost.filter((row) => !isActiveMonth(row)).reduce((sum, row) => sum + Math.abs(parseAmount(row.amount) ?? 0), 0)
+    : 0;
+  const excludedRecoveryTotal = activeOrderMonth
+    ? recovery.filter((row) => !isActiveMonth(row)).reduce((sum, row) => sum + (parseAmount(row.amount) ?? 0), 0)
+    : 0;
   const netProfit = settlement - cogs - packaging - adSpend + recoveryTotal;
   const profitMargin = settlement > 0 ? (netProfit / settlement) * 100 : 0;
   const missingCostSkus = Array.from(missingSkuMap.values()).filter(Boolean).sort();
@@ -184,6 +204,8 @@ export function calcProfitLoss({
     revenue: settlement,
     settlement,
     settlementBreakdown,
+    orderMonths,
+    selectedOrderMonth: activeOrderMonth,
     cogs,
     cogsUnknownCount,
     pendingCogs,
@@ -193,7 +215,11 @@ export function calcProfitLoss({
     packaging,
     packagingOrderCount,
     adSpend,
+    adSpendRowCount: selectedAdsCost.length,
+    excludedAdsCost,
     recoveryTotal,
+    recoveryRowCount: selectedRecovery.length,
+    excludedRecoveryTotal,
     netProfit,
     profitMargin,
     deliveredCount,

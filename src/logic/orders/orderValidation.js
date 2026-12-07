@@ -5,6 +5,7 @@
 
 const REQUIRED_COLUMNS = [
   'Sub Order No',
+  'Order Date',
   'Reason for Credit Entry',
   'Supplier Discounted Price',
   'Catalog ID',

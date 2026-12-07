@@ -17,6 +17,8 @@ const initialState = {
   unmatchedPayments: [],    // payments for non-Sept orders
   adsCost: [],              // from Ads Cost sheet
   recovery: [],             // from Compensation & Recovery sheet
+  selectedOrderMonth: null,
+  rowDiagnostics: null,
 
   // Joined & classified
   joinedOrders: [],         // orders enriched with payment data + _finalStatus
@@ -92,6 +94,8 @@ function appReducer(state, action) {
         unmatchedPayments: action.payload.unmatchedPayments,
         adsCost: action.payload.adsCost,
         recovery: action.payload.recovery,
+        selectedOrderMonth: action.payload.selectedOrderMonth,
+        rowDiagnostics: action.payload.rowDiagnostics,
         joinedOrders: action.payload.joinedOrders,
         orderFile: action.payload.orderFile,
         paymentFiles: action.payload.paymentFiles,
@@ -118,6 +122,9 @@ function appReducer(state, action) {
 
     case 'SET_PACKAGING_CONFIG':
       return { ...state, packagingConfig: action.payload };
+
+    case 'SET_ORDER_MONTH':
+      return { ...state, selectedOrderMonth: action.payload };
 
     case 'ADD_ERROR':
       return { ...state, errors: [...state.errors, action.payload] };
@@ -146,6 +153,7 @@ export function AppProvider({ children }) {
     adsCost: state.adsCost,
     recovery: state.recovery,
     paymentTransactions: state.paymentTransactions,
+    selectedOrderMonth: state.selectedOrderMonth,
   }), [
     state.joinedOrders,
     state.productCosts,
@@ -153,6 +161,7 @@ export function AppProvider({ children }) {
     state.adsCost,
     state.recovery,
     state.paymentTransactions,
+    state.selectedOrderMonth,
   ]);
   const sharedState = useMemo(() => ({ ...state, analysis }), [state, analysis]);
 

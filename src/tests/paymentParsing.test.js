@@ -34,7 +34,7 @@ describe('parseOrderPaymentsSheet', () => {
 
   const makeAoa = (dataRows) => [
     ['Order Details', '', '', 'Fee Details', '', ''],          // Row 0: group header
-    ['Sub Order No', 'Price Type', 'Amount', 'Fixed Fee', 'Fixed Fee', 'Live Order Status'], // Row 1: headers (Fixed Fee duplicated)
+    ['Sub Order No', 'Price Type', 'Final Settlement Amount', 'Fixed Fee', 'Fixed Fee', 'Live Order Status', 'Recovery Reason'], // Row 1: headers (Fixed Fee duplicated)
     ['=SUM(C4:C100)', 'Formula row', 'skip me', '', '', ''],   // Row 2: formula row
     ...dataRows,                                                // Row 3+: data
   ];
@@ -43,10 +43,12 @@ describe('parseOrderPaymentsSheet', () => {
     const aoa = makeAoa([
       ['1001', 'BASIC', 500, 20, 5, 'Delivered'],
     ]);
-    const { rows } = parseOrderPaymentsSheet(aoa);
+    const { rows, rowsRead, skippedRows } = parseOrderPaymentsSheet(aoa);
     expect(rows).toHaveLength(1);
     expect(rows[0]['Sub Order No']).toBe('1001');
-    expect(rows[0]['Amount']).toBe(500);
+    expect(rows[0]['Final Settlement Amount']).toBe(500);
+    expect(rowsRead).toBe(2);
+    expect(skippedRows).toEqual([{ id: '=SUM(C4:C100)', reason: 'Formula row' }]);
   });
 
   it('disambiguates duplicate Fixed Fee columns', () => {
@@ -60,7 +62,7 @@ describe('parseOrderPaymentsSheet', () => {
     expect(rows[0]['Fixed Fee_2']).toBe(8);
   });
 
-  it('canonicalizes settlement headers and ignores non-order/formula rows', () => {
+  it('accepts any non-empty order ID with a numeric settlement amount', () => {
     const aoa = [
       ['group'],
       ['Sub Order No', 'Final Settlement Amount', 'Transaction ID'],
@@ -69,9 +71,10 @@ describe('parseOrderPaymentsSheet', () => {
       ['not-an-order', 999, 'TX2'],
     ];
     const { rows } = parseOrderPaymentsSheet(aoa);
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
     expect(rows[0]['Sub Order No']).toBe('12345_1');
     expect(rows[0]['Final Settlement Amount']).toBe(42.5);
+    expect(rows[1]['Sub Order No']).toBe('not-an-order');
   });
 
   it('skips formula-marked rows even when their cached order ID looks valid', () => {
@@ -90,8 +93,8 @@ describe('parseOrderPaymentsSheet', () => {
     const { rows } = parseOrderPaymentsSheet(aoa);
     expect(rows).toHaveLength(1);
     expect(rows[0]['Sub Order No']).toBe('1003');
-    // Amount should be summed: 300 + (-50) = 250
-    expect(rows[0]['Amount']).toBe(250);
+    // Settlement should be summed: 300 + (-50) = 250
+    expect(rows[0]['Final Settlement Amount']).toBe(250);
     expect(rows[0]._priceTypes).toContain('BASIC');
     expect(rows[0]._priceTypes).toContain('PREMIUM_RETURN');
   });
@@ -102,7 +105,7 @@ describe('parseOrderPaymentsSheet', () => {
       ['1004', 'PREMIUM_RETURN', '(₹250.50)', '₹5', 0, 'Delivered'],
     ]);
     const { rows } = parseOrderPaymentsSheet(aoa);
-    expect(rows[0].Amount).toBe(1000);
+    expect(rows[0]['Final Settlement Amount']).toBe(1000);
     expect(rows[0]['Fixed Fee']).toBe(25);
   });
 
@@ -122,9 +125,19 @@ describe('parseOrderPaymentsSheet', () => {
     expect(rows).toHaveLength(3300);
   });
 
-  it('returns empty array for sheet with less than 4 rows', () => {
-    const { rows } = parseOrderPaymentsSheet([['header1'], ['header2']]);
-    expect(rows).toHaveLength(0);
+  it('reports missing required columns', () => {
+    expect(() => parseOrderPaymentsSheet([['header1'], ['header2']]))
+      .toThrow('Sub Order No, Final Settlement Amount');
+  });
+
+  it('splits affiliate Recovery into a distinct fee field', () => {
+    const { rows } = parseOrderPaymentsSheet([
+      ['Sub Order No', 'Final Settlement Amount', 'Recovery', 'Recovery Reason'],
+      ['A-123', 100, -12.5, 'Affiliate Fee adjustment'],
+    ]);
+
+    expect(rows[0].Recovery).toBe(0);
+    expect(rows[0]['Affiliate Fee']).toBe(-12.5);
   });
 });
 
